@@ -5,7 +5,9 @@
 #include <fnmatch.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#ifdef __linux__
 #include <sys/sysmacros.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -622,6 +624,12 @@ struct EntryInfo {
     bool has_mnt_id = false;
 };
 
+#ifdef AT_EMPTY_PATH
+constexpr int kEmptyPath = AT_EMPTY_PATH;
+#else
+constexpr int kEmptyPath = 0;
+#endif
+
 bool stat_entry(int dfd, const char* name, int flags, EntryInfo& e)
 {
 #if defined(__linux__) && defined(STATX_MNT_ID)
@@ -638,7 +646,7 @@ bool stat_entry(int dfd, const char* name, int flags, EntryInfo& e)
         return false;
 #endif
     struct stat st;
-    if (fstatat(dfd, name, &st, flags) != 0)
+    if ((*name ? fstatat(dfd, name, &st, flags) : fstat(dfd, &st)) != 0)
         return false;
     e.mode = st.st_mode;
     e.dev = st.st_dev;
@@ -656,7 +664,7 @@ public:
             fail(dir, std::strerror(errno));
             return result_;
         }
-        if (!stat_entry(pfd, "", AT_EMPTY_PATH, top_))
+        if (!stat_entry(pfd, "", kEmptyPath, top_))
             fail(dir, std::strerror(errno));
         else
             remove(pfd, name, join_path(dir, name));

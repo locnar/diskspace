@@ -5,8 +5,14 @@ BINDIR   ?= $(PREFIX)/bin
 CXXFLAGS ?= -O2 -g
 CXXFLAGS += -std=c++20 -Wall -Wextra -Wpedantic
 
+ifeq ($(shell uname -s),Darwin)
+NCURSES_FALLBACK := -lncurses
+else
+NCURSES_FALLBACK := -lncursesw
+endif
+
 NCURSES_CFLAGS := $(shell pkg-config --cflags ncursesw 2>/dev/null)
-NCURSES_LIBS   := $(shell pkg-config --libs ncursesw 2>/dev/null || echo -lncursesw)
+NCURSES_LIBS   := $(shell pkg-config --libs ncursesw 2>/dev/null || echo $(NCURSES_FALLBACK))
 
 CPPFLAGS += $(NCURSES_CFLAGS) -MMD -MP
 
