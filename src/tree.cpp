@@ -172,6 +172,24 @@ int open_dir(const std::string& path, int flags)
     return fd;
 }
 
+// main() turns off "dataless materialization" on macOS, so listing a directory
+// whose contents exist only at a cloud provider fails with EDEADLK instead of
+// blocking while the system fetches the listing over the network.
+bool cloud_only_error(int err)
+{
+#ifdef __APPLE__
+    return err == EDEADLK;
+#else
+    (void)err;
+    return false;
+#endif
+}
+
+std::string dir_error_text(int err)
+{
+    return cloud_only_error(err) ? "cloud-only folder, not on this machine; skipped" : std::strerror(err);
+}
+
 NodePtr make_entry(std::string_view name, const struct stat& st)
 {
     NodeType type = S_ISDIR(st.st_mode) ? NodeType::Dir : S_ISREG(st.st_mode) ? NodeType::File : NodeType::Other;
@@ -474,6 +492,8 @@ private:
             if (fd < 0) {
                 if (err == ENOENT)
                     dir->gone = true;
+                else if (cloud_only_error(err))
+                    dir->cloud = true;
                 else
                     dir->read_error = true;
                 return;
@@ -515,7 +535,9 @@ private:
             dir->children.push_back(std::move(n));
             ++items;
         }
-        if (reader.error())
+        if (cloud_only_error(reader.error()))
+            dir->cloud = true;
+        else if (reader.error())
             dir->read_error = true;
         dir->children.shrink_to_fit();
         items_.fetch_add(items, std::memory_order_relaxed);
@@ -713,14 +735,29 @@ private:
         }
         DIR* d = fdopendir(fd);
         if (!d) {
-            fail(path, std::strerror(errno));
+            fail(path, dir_error_text(errno));
             close(fd);
             return;
         }
+        // An unreadable directory looks empty.
+        // Removing it would delete contents that were never displayed to the user.
         std::vector<std::string> names;
-        while (struct dirent* ent = readdir(d))
+        int read_err = 0;
+        for (;;) {
+            errno = 0;
+            struct dirent* ent = readdir(d);
+            if (!ent) {
+                read_err = errno;
+                break;
+            }
             if (!is_dot_or_dotdot(ent->d_name))
                 names.emplace_back(ent->d_name);
+        }
+        if (read_err) {
+            fail(path, dir_error_text(read_err));
+            closedir(d);
+            return;
+        }
 
         const uint64_t failed_before = result_.failed;
         stack_.push_back(key);

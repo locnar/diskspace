@@ -14,6 +14,7 @@ struct Options {
     bool show_files = false;
     bool follow_links = false;
     bool one_fs = false;
+    bool fetch_cloud = false;
     std::vector<std::string> excludes;
     int64_t threshold = 0;
     SortKey sort = SortKey::Size;

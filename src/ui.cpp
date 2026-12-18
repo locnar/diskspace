@@ -279,6 +279,10 @@ void App::enter_selected()
         msg_ = "Not scanned: directory loop";
         return;
     }
+    if (r.node->cloud) {
+        msg_ = "Not scanned: cloud-only folder, nothing stored locally (--fetch-cloud lists it)";
+        return;
+    }
     cur_ = r.node->as_dir();
     top_ = 0;
     rebuild_rows();
@@ -427,7 +431,7 @@ void App::delete_selected()
         title = "Delete symbolic link";
         lines = {"Delete the symbolic link", path, "", "The link target is not affected."};
     } else if (n->is_dir()) {
-        if (n->other_fs || n->loop) {
+        if (n->other_fs || n->loop || n->cloud) {
             msg_ = "Refusing to delete a directory that was not scanned";
             return;
         }
@@ -574,12 +578,15 @@ char App::flag_for(const Row& r) const
     if (r.kind != Row::Entry) {
         if (r.kind == Row::Self && cur_->read_error)
             return '!';
+        if (r.kind == Row::Self && cur_->cloud)
+            return 'c';
         return ' ';
     }
     const Node* n = r.node;
     if (n->read_error) return '!';
     if (n->loop) return '~';
     if (n->other_fs) return '>';
+    if (n->cloud) return 'c';
     if (n->sub_error) return '.';
     if (n->is_link) return '@';
     if (n->hardlinked) return 'H';
@@ -811,6 +818,7 @@ void App::show_help()
         "  !  could not be read          .  error below this directory",
         "  >  other filesystem           ~  directory loop (not scanned)",
         "  @  symbolic link              H  file with multiple hard links",
+        "  c  cloud-only folder",
         "",
         "Directory times are the newest modification time in the subtree.",
     };

@@ -34,6 +34,8 @@ void usage(std::ostream& out)
            "  -L, --dereference      follow symbolic links\n"
            "  -P, --no-dereference   don't follow symbolic links (default)\n"
            "  -x, --one-file-system  skip directories on different file systems\n"
+           "      --fetch-cloud      also list cloud-only folders (macOS); slow, as each\n"
+           "                         listing is fetched from the cloud provider\n"
            "      --exclude=PATTERN  exclude entries whose name matches PATTERN; a PATTERN\n"
            "                         containing '/' matches trailing path components\n"
            "  -X, --exclude-from=FILE  exclude files that match any pattern in FILE\n"
@@ -57,6 +59,20 @@ void raise_fd_limit()
         rl.rlim_cur = rl.rlim_max;
         setrlimit(RLIMIT_NOFILE, &rl);
     }
+}
+
+// On macOS a cloud drive's folders start out "dataless".
+// Listing one makes the system fetch its contents from the provider, which is exceptionally slow in most cases.
+// The folder isn't storing anything on this machine, so have the kernel fail those listings with EDEADLK unless
+// explictly asked to fetch. The scanner marks the folder cloud-only.
+void set_cloud_policy(bool fetch)
+{
+#ifdef __APPLE__
+    setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS,
+                   fetch ? IOPOL_MATERIALIZE_DATALESS_FILES_ON : IOPOL_MATERIALIZE_DATALESS_FILES_OFF);
+#else
+    (void)fetch;
+#endif
 }
 
 [[noreturn]] void die(const std::string& msg)
@@ -91,7 +107,7 @@ std::string normalize(const std::string& path)
     return s;
 }
 
-enum LongOnly { OPT_APPARENT = 256, OPT_SI, OPT_EXCLUDE, OPT_SORT, OPT_HELP, OPT_VERSION };
+enum LongOnly { OPT_APPARENT = 256, OPT_SI, OPT_EXCLUDE, OPT_FETCH_CLOUD, OPT_SORT, OPT_HELP, OPT_VERSION };
 
 } // namespace
 
@@ -110,6 +126,7 @@ int main(int argc, char** argv)
         {"no-dereference", no_argument, nullptr, 'P'},
         {"one-file-system", no_argument, nullptr, 'x'},
         {"exclude", required_argument, nullptr, OPT_EXCLUDE},
+        {"fetch-cloud", no_argument, nullptr, OPT_FETCH_CLOUD},
         {"exclude-from", required_argument, nullptr, 'X'},
         {"threshold", required_argument, nullptr, 't'},
         {"sort", required_argument, nullptr, OPT_SORT},
@@ -148,6 +165,7 @@ int main(int argc, char** argv)
         case 'P': opt.follow_links = false; break;
         case 'x': opt.one_fs = true; break;
         case OPT_EXCLUDE: opt.excludes.emplace_back(optarg); break;
+        case OPT_FETCH_CLOUD: opt.fetch_cloud = true; break;
         case 'X': {
             std::ifstream in(optarg);
             if (!in)
@@ -197,6 +215,7 @@ int main(int argc, char** argv)
         die("must be run in a terminal");
 
     raise_fd_limit();
+    set_cloud_policy(opt.fetch_cloud);
     App app(opt, path);
     int rc = app.run();
     if (!app.error().empty())

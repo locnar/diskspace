@@ -41,6 +41,7 @@ struct Node {
     bool loop : 1 = false;
     bool graft_slot : 1 = false;
     bool gone : 1 = false;
+    bool cloud : 1 = false;
 
     Node(const Node&) = delete;
     Node& operator=(const Node&) = delete;
